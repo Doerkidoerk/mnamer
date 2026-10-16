@@ -300,8 +300,9 @@ def str_fix_padding(s: str) -> str:
 def str_replace(s: str, replacements: dict[str, str]) -> str:
     """Replaces keys in replacements dict with their values."""
     for word, replacement in replacements.items():
-        if word in s:
-            s = re.sub(re.escape(word), replacement, s, flags=re.IGNORECASE)
+        # escape backslashes so replacements are applied literally
+        replacement = replacement.replace("\\", "\\\\")
+        s = re.sub(re.escape(word), replacement, s, flags=re.IGNORECASE)
     return s
 
 
@@ -452,7 +453,7 @@ def str_title_case(s: str) -> str:
         for pos in findall(string_lower, exception):
             is_start = pos < 2
             if is_start:
-                break
+                continue
             prev_char = string_lower[pos - 1]
             is_left_partitioned = prev_char in padding_chars
             word_length = len(exception)

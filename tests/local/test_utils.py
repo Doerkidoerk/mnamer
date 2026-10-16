@@ -253,6 +253,25 @@ def test_str_replace__regex_escaping():
     assert actual == expected
 
 
+@pytest.mark.parametrize(
+    "s,replacements",
+    (
+        ("Pride AND Prejudice", {"and": "&"}),
+        ("Pride and Prejudice", {"AND": "&"}),
+    ),
+)
+def test_str_replace__case_insensitive(s: str, replacements: dict[str, str]):
+    expected = "Pride & Prejudice"
+    actual = str_replace(s, replacements)
+    assert actual == expected
+
+
+def test_str_replace__literal_replacement():
+    expected = r"a\1b"
+    actual = str_replace("a-b", {"-": r"\1"})
+    assert actual == expected
+
+
 def test_str_sanitize__condense_whitespace():
     filename = "fix  these    spaces\tplease "
     expected = "fix these spaces please"
@@ -735,6 +754,13 @@ def test_str_title_case__upper__ends_with(s: str):
 @pytest.mark.parametrize("s", ("i ii iii iv", "I II III IV"))
 def test_str_title_case__upper_multiple(s: str):
     expected = "I II III IV"
+    actual = str_title_case(s)
+    assert actual == expected
+
+
+@pytest.mark.parametrize("s", ("the lord of the rings", "THE LORD OF THE RINGS"))
+def test_str_title_case__lower__repeated(s: str):
+    expected = "The Lord of the Rings"
     actual = str_title_case(s)
     assert actual == expected
 

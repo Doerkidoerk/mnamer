@@ -41,8 +41,7 @@ class Provider(ABC):
         """Initializes the provider."""
         if api_key:
             self.api_key = api_key
-        if cache:
-            self.cache = cache
+        self.cache = cache
 
     @classmethod
     def from_settings(cls, settings: SettingStore):
@@ -218,7 +217,7 @@ class Tvdb(Provider):
     def __init__(self, api_key: str | None = None, cache: bool = True):
         super().__init__(api_key, cache)
         assert self.api_key
-        self.token = "" if self.cache else self._login()
+        self.token = ""  # logs in lazily on first search
 
     def _login(self) -> str:
         return tvdb_login(self.api_key)
@@ -375,8 +374,10 @@ class TvMaze(Provider):
     def _lookup_with_tmaze_id_and_season_and_episode(
         self, id_tvmaze: str, season: int | None, episode: int | None
     ) -> Iterator[MetadataEpisode]:
-        series_data = tvmaze_show(id_tvmaze)
-        episode_data = tvmaze_episode_by_number(id_tvmaze, season, episode)
+        series_data = tvmaze_show(id_tvmaze, cache=self.cache)
+        episode_data = tvmaze_episode_by_number(
+            id_tvmaze, season, episode, cache=self.cache
+        )
         id_tvdb = series_data["externals"]["thetvdb"]
         yield self._transform_meta(id_tvmaze, id_tvdb, series_data, episode_data)
 
@@ -385,14 +386,16 @@ class TvMaze(Provider):
     ) -> Iterator[MetadataEpisode]:
         assert id_tvmaze or id_tvdb
         if id_tvmaze:
-            series_data = tvmaze_show(id_tvmaze)
+            series_data = tvmaze_show(id_tvmaze, cache=self.cache)
             query_id_tvmaze = id_tvmaze
             query_id_tvdb = series_data["externals"]["thetvdb"]
         else:
-            series_data = tvmaze_show_lookup(id_tvdb=id_tvdb)
+            series_data = tvmaze_show_lookup(id_tvdb=id_tvdb, cache=self.cache)
             query_id_tvmaze = series_data["id"]
             query_id_tvdb = id_tvdb
-        episode_data = tvmaze_episodes_by_date(query_id_tvmaze, air_date)
+        episode_data = tvmaze_episodes_by_date(
+            query_id_tvmaze, air_date, cache=self.cache
+        )
         for episode_entry in episode_data:
             yield self._transform_meta(
                 query_id_tvmaze, query_id_tvdb, series_data, episode_entry
@@ -408,13 +411,13 @@ class TvMaze(Provider):
         assert id_tvmaze or id_tvdb
         if id_tvmaze:
             query_id_tvmaze = id_tvmaze
-            series_data = tvmaze_show(id_tvmaze)
+            series_data = tvmaze_show(id_tvmaze, cache=self.cache)
             query_id_tvdb = series_data["externals"]["thetvdb"]
         else:
-            series_data = tvmaze_show_lookup(id_tvdb=id_tvdb)
+            series_data = tvmaze_show_lookup(id_tvdb=id_tvdb, cache=self.cache)
             query_id_tvdb = id_tvdb
             query_id_tvmaze = series_data["id"]
-        episode_data = tvmaze_show_episodes_list(query_id_tvmaze)
+        episode_data = tvmaze_show_episodes_list(query_id_tvmaze, cache=self.cache)
         for episode_entry in episode_data:
             meta = self._transform_meta(
                 query_id_tvmaze, query_id_tvdb, series_data, episode_entry
@@ -429,14 +432,16 @@ class TvMaze(Provider):
         self, series: str, season: int | None, episode: int | None
     ) -> Iterator[MetadataEpisode]:
         assert season
-        series_data = tvmaze_show_search(series)
+        series_data = tvmaze_show_search(series, cache=self.cache)
         for idx, series_entry in enumerate(series_data):
             if idx >= 3:
                 break
             series_entry = series_entry["show"]
             id_tvmaze = series_entry["id"]
             try:
-                episode_entry = tvmaze_episode_by_number(id_tvmaze, season, episode)
+                episode_entry = tvmaze_episode_by_number(
+                    id_tvmaze, season, episode, cache=self.cache
+                )
             except MnamerNotFoundException:
                 continue
             meta = self._transform_meta(id_tvmaze, None, series_entry, episode_entry)
@@ -450,13 +455,13 @@ class TvMaze(Provider):
         self, series: str, season: int | None, episode: int | None
     ) -> Iterator[MetadataEpisode]:
         assert series
-        series_data = tvmaze_show_search(series)
+        series_data = tvmaze_show_search(series, cache=self.cache)
         for idx, series_entry in enumerate(series_data):
             if idx >= 3:
                 break
             series_entry = series_entry["show"]
             id_tvmaze = series_entry["id"]
-            episode_data = tvmaze_show_episodes_list(id_tvmaze)
+            episode_data = tvmaze_show_episodes_list(id_tvmaze, cache=self.cache)
             for episode_entry in episode_data:
                 id_tvdb = series_entry["externals"]["thetvdb"]
                 meta = self._transform_meta(

@@ -70,6 +70,7 @@ class Cli(Frontend):
             tty.error(USAGE)
             raise SystemExit(2)
         self.success_count = 0
+        self.failure_count = 0
 
     @property
     def total_count(self):
@@ -183,6 +184,7 @@ class Cli(Frontend):
             target.relocate()
         except MnamerException:
             tty.msg("FAILED!", MessageType.ERROR)
+            self.failure_count += 1
         else:
             tty.msg("OK!", MessageType.SUCCESS)
             self.success_count += 1
@@ -198,6 +200,8 @@ class Cli(Frontend):
             f"\n{self.success_count} out of {self.total_count} files processed successfully",
             message_type,
         )
+        if self.failure_count:
+            raise SystemExit(1)
 
 
 class Gui(Frontend):

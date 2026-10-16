@@ -417,8 +417,11 @@ class SettingStore:
 
     def bulk_apply(self, d: dict[str, Any]):
         for k, v in d.items():
-            if v:
-                setattr(self, k, v)
+            # allow falsy overrides like [], {}, 0 and False, but treat empty
+            # strings as unset so paths and formats aren't blanked out
+            if v is None or v == "":
+                continue
+            setattr(self, k, v)
 
     def load(self) -> None:
         arg_loader = ArgLoader(*self.specifications())

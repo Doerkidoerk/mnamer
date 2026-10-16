@@ -3,6 +3,7 @@ from pathlib import Path
 
 import pytest
 
+from mnamer.language import Language
 from mnamer.metadata import MetadataEpisode, MetadataMovie
 from mnamer.setting_store import SettingStore
 from mnamer.target import Target
@@ -109,6 +110,35 @@ def test_ambiguous_subtitle_language():
         Path("Subs/Nancy.Drew.S01E01.WEBRip.x264-ION10.srt"), SettingStore()
     )
     assert target.metadata.language is None
+
+
+@pytest.mark.parametrize(
+    "filename", ("Avengers.Infinity.War.en.srt", "Avengers.Infinity.War.eng.srt")
+)
+def test_parse__subtitle_language(filename: str):
+    target = Target(Path(filename), SettingStore())
+    assert isinstance(target.metadata, MetadataMovie)
+    assert target.metadata.name == "Avengers Infinity War"
+    assert target.metadata.container == ".srt"
+    assert target.metadata.language_sub == Language.parse("en")
+    assert target.metadata.language is None
+    assert target.destination.name == "Avengers Infinity War.en.srt"
+
+
+@pytest.mark.parametrize(
+    "filename,expected",
+    (
+        ("Avatar.srt", "Avatar"),  # 'ar' is arabic
+        ("Cinderella.srt", "Cinderella"),  # 'la' is latin
+        ("Matilda.srt", "Matilda"),  # 'da' is danish
+    ),
+)
+def test_parse__subtitle_language__not_in_title(filename: str, expected: str):
+    target = Target(Path(filename), SettingStore())
+    assert isinstance(target.metadata, MetadataMovie)
+    assert target.metadata.name == expected
+    assert target.metadata.container == ".srt"
+    assert target.metadata.language_sub is None
 
 
 def test_destination__simple():

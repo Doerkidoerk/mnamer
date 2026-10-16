@@ -117,11 +117,17 @@ class Target:
     def _parse(self, file_path: Path):
         path_data: dict[str, Any] = {"language": self._settings.language}
         if is_subtitle(self.source):
-            try:
-                path_data["language"] = Language.parse(self.source.stem[-2:])
-                file_path = Path(self.source.parent, self.source.stem[:-2])
-            except MnamerException:
-                pass
+            # only treat a dot-delimited segment before the container as a
+            # language code, e.g. 'Movie.en.srt' but not 'Avatar.srt'
+            stem = Path(self.source.stem)
+            if stem.suffix:
+                try:
+                    language = Language.parse(stem.suffix[1:])
+                except MnamerException:
+                    language = None
+                if language:
+                    path_data["subtitle_language"] = language
+                    file_path = Path(self.source.parent, stem.stem + self.source.suffix)
         options = {"type": self._settings.media, "language": path_data["language"]}
         raw_data = dict(guessit(str(file_path), options))
         if isinstance(raw_data.get("season"), list):
@@ -167,11 +173,6 @@ class Target:
         self.metadata.language = path_data.get("language")
         self.metadata.group = path_data.get("release_group")
         self.metadata.container = file_path.suffix or None
-        if not self.metadata.language:
-            try:
-                self.metadata.language = path_data.get("language")
-            except MnamerException:
-                pass
         try:
             self.metadata.language_sub = path_data.get("subtitle_language")
         except MnamerException:
