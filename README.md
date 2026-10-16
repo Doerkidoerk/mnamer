@@ -59,7 +59,8 @@ PARAMETERS:
   --language=<LANG>: specify the search language
   --mask=<EXTENSION,...>: only process given file types
   --no-guess: disable best guess; e.g. when no matches or network down
-  --no-overwrite: prevent relocation if it would overwrite a file
+  --no-overwrite: never replace existing files, even with --overwrite
+  --overwrite: allow relocation to replace existing files
   --no-style: print to stdout without using colour or unicode chars
   --movie-api={*tmdb,omdb}: set movie api provider
   --movie-directory: set movie relocation directory

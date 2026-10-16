@@ -69,7 +69,7 @@ def test_no_overwrite(e2e_run, setup_test_files):
     setup_test_files("aladdin.1992.avi", "Aladdin-1992.avi")
     result = e2e_run("--no-overwrite", "--batch", ".")
     assert result.code == 0
-    assert result.out.count("skipping (--no-overwrite)") == 1
+    assert result.out.count("skipping (destination already used") == 1
     assert "1 out of 2 files processed successfully" in result.out
 
 

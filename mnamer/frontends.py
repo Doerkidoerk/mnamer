@@ -46,6 +46,8 @@ class Frontend(ABC):
             tty.msg(
                 f"loaded config from '{self.settings.config_path}'", MessageType.ALERT
             )
+        for warning in self.settings.config_warnings:
+            tty.msg(warning, MessageType.ALERT)
 
     def _print_configuration(self) -> None:
         tty.msg("\nsystem", debug=True)
@@ -71,6 +73,7 @@ class Cli(Frontend):
             raise SystemExit(2)
         self.success_count = 0
         self.failure_count = 0
+        self._destinations: set[str] = set()
 
     @property
     def total_count(self):
@@ -95,14 +98,24 @@ class Cli(Frontend):
 
             # find match for target
             matches = []
+            lookup_failed = False
             try:
                 matches = target.query()
             except MnamerNotFoundException:
                 tty.msg("no matches found", MessageType.ALERT)
             except MnamerNetworkException:
                 tty.msg("network error", MessageType.ALERT)
+                lookup_failed = True
+            except MnamerException as e:
+                tty.msg(f"lookup failed ({e})", MessageType.ALERT)
+                lookup_failed = True
             if not matches and self.settings.no_guess:
                 tty.msg("skipping (--no-guess)", MessageType.ALERT)
+                continue
+            if lookup_failed and self.settings.batch:
+                # don't rename using a guess when the lookup itself failed
+                tty.msg("skipping (lookup failed)", MessageType.ALERT)
+                self.failure_count += 1
                 continue
             try:
                 if self.settings.batch:
@@ -139,17 +152,37 @@ class Cli(Frontend):
                     break
 
             # sanity check move
-            if target.destination == target.source:
+            destination = target.destination
+            if destination == target.source:
                 tty.msg(
                     "skipping (source and destination paths are the same)",
                     MessageType.ALERT,
                 )
                 continue
-            if self.settings.no_overwrite and target.destination.exists():
-                tty.msg("skipping (--no-overwrite)", MessageType.ALERT)
+            destination_key = str(destination.resolve()).casefold()
+            if destination_key in self._destinations:
+                tty.msg(
+                    "skipping (destination already used by another file)",
+                    MessageType.ALERT,
+                )
                 continue
+            if self._would_overwrite(target):
+                tty.msg(
+                    "skipping (destination exists, use --overwrite to replace it)",
+                    MessageType.ALERT,
+                )
+                continue
+            self._destinations.add(destination_key)
 
             self._rename_and_move_file(target)
+
+    def _would_overwrite(self, target: Target) -> bool:
+        destination = target.destination
+        if not destination.exists():
+            return False
+        if target.source.samefile(destination):
+            return False  # e.g. a case-only rename on a case-insensitive fs
+        return self.settings.no_overwrite or not self.settings.overwrite
 
     def _announce_file(self, target: Target):
         media_type = target.metadata.to_media_type().value.title()

@@ -1,11 +1,13 @@
 import dataclasses
 import json
+import re
 from collections.abc import Callable
+from os.path import expandvars
 from pathlib import Path
-from typing import Any
+from typing import Any, get_origin
 
 from mnamer.argument import ArgLoader
-from mnamer.const import SUBTITLE_CONTAINERS
+from mnamer.const import DEPRECATED, SUBTITLE_CONTAINERS
 from mnamer.exceptions import MnamerException
 from mnamer.language import Language
 from mnamer.metadata import Metadata
@@ -141,7 +143,17 @@ class SettingStore:
             dest="no_overwrite",
             flags=["--no_overwrite", "--no-overwrite", "--nooverwrite"],
             group=SettingType.PARAMETER,
-            help="--no-overwrite: prevent relocation if it would overwrite a file",
+            help="--no-overwrite: never replace existing files, even with --overwrite",
+        ).as_dict(),
+    )
+    overwrite: bool = dataclasses.field(
+        default=False,
+        metadata=SettingSpec(
+            action="store_true",
+            dest="overwrite",
+            flags=["--overwrite"],
+            group=SettingType.PARAMETER,
+            help="--overwrite: allow relocation to replace existing files",
         ).as_dict(),
     )
     no_style: bool = dataclasses.field(
@@ -356,6 +368,10 @@ class SettingStore:
         metadata=SettingSpec(group=SettingType.CONFIGURATION).as_dict(),
     )
 
+    # runtime attributes -------------------------------------------------------
+
+    config_warnings: list[str] = dataclasses.field(default_factory=lambda: [])
+
     @classmethod
     def specifications(cls) -> list[SettingSpec]:
         return [
@@ -368,10 +384,37 @@ class SettingStore:
     def _resolve_path(path: str | Path) -> Path:
         return Path(path).resolve()
 
+    @staticmethod
+    def _validate_patterns(patterns: list[str]) -> list[str]:
+        for pattern in patterns:
+            try:
+                re.compile(pattern)
+            except re.error as e:
+                raise MnamerException(f"invalid ignore pattern '{pattern}': {e}") from e
+        return patterns
+
+    @staticmethod
+    def _is_valid_config_value(field: dataclasses.Field, value: Any) -> bool:
+        expected = get_origin(field.type) or field.type
+        if expected is bool:
+            return isinstance(value, bool)
+        if expected is int:
+            return isinstance(value, int) and not isinstance(value, bool)
+        if expected is list:
+            return isinstance(value, list) and all(isinstance(v, str) for v in value)
+        if expected is dict:
+            return isinstance(value, dict) and all(
+                isinstance(k, str) and isinstance(v, str) for k, v in value.items()
+            )
+        if field.name == "language":  # config dumps serialize languages as dicts
+            return isinstance(value, str | dict)
+        return isinstance(value, str)
+
     def __setattr__(self, key: str, value: Any):
         converter_map: dict[str, Callable] = {
             "episode_api": ProviderType,
             "episode_directory": self._resolve_path,
+            "ignore": self._validate_patterns,
             "language": Language.parse,
             "mask": normalize_containers,
             "media": MediaType,
@@ -429,13 +472,43 @@ class SettingStore:
             arguments = arg_loader.load()
         except RuntimeError as e:
             raise MnamerException(e) from e
-        config_path = arguments.get("config_path", crawl_out(".mnamer-v2.json"))
-        config = json_loads(str(config_path)) if config_path else {}
         if not self.config_ignore and not arguments.get("config_ignore"):
-            self.bulk_apply(config)
+            config_path = arguments.get("config_path")
+            if config_path and not Path(expandvars(config_path)).expanduser().exists():
+                raise MnamerException(f"config file '{config_path}' not found")
+            config_path = config_path or crawl_out(".mnamer-v2.json")
+            if config_path:
+                self._apply_config(Path(config_path))
+                self.config_path = str(config_path)
         if arguments:
             self.bulk_apply(arguments)
         return None
+
+    def _apply_config(self, path: Path) -> None:
+        """Validates and applies the settings stored in a JSON config file."""
+        try:
+            config = json_loads(str(path))
+        except (OSError, ValueError) as e:
+            raise MnamerException(f"could not read config file '{path}': {e}") from e
+        if not isinstance(config, dict):
+            raise MnamerException(f"config file '{path}' must contain a JSON object")
+        fields = {field.name: field for field in dataclasses.fields(self)}
+        for key, value in config.items():
+            if key in DEPRECATED:
+                continue
+            field = fields.get(key)
+            if not field or key == "config_warnings":
+                self.config_warnings.append(
+                    f"ignoring unknown setting '{key}' in config file '{path}'"
+                )
+                continue
+            error = f"invalid value for '{key}' in config file '{path}': {value!r}"
+            if value is not None and not self._is_valid_config_value(field, value):
+                raise MnamerException(error)
+            try:
+                self.bulk_apply({key: value})
+            except (MnamerException, TypeError, ValueError) as e:
+                raise MnamerException(f"{error} ({e})") from e
 
     def api_for(self, media_type: MediaType | None) -> ProviderType | None:
         """Returns the ProviderType for a given media type."""

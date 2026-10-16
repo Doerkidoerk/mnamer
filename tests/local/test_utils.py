@@ -2,11 +2,12 @@ from pathlib import Path
 from unittest.mock import patch
 
 import pytest
-from requests import Session
+from requests import ConnectionError as RequestsConnectionError, Session
 
 from mnamer.const import CURRENT_YEAR, SUBTITLE_CONTAINERS
 from mnamer.types import MediaType
 from mnamer.utils import (
+    REQUEST_TIMEOUT,
     clean_dict,
     crawl_in,
     crawl_out,
@@ -17,6 +18,7 @@ from mnamer.utils import (
     format_dict,
     format_exception,
     format_iter,
+    get_session,
     is_subtitle,
     normalize_container,
     parse_date,
@@ -522,15 +524,45 @@ def test_request_json__status(mock_request, code):
     assert status == code
 
 
-@pytest.mark.parametrize(
-    "code, truthy", [(200, True), (299, True), (400, False), (500, False)]
-)
+@pytest.mark.parametrize("code", [200, 299, 400, 401, 500])
 @patch("mnamer.utils.requests_cache.CachedSession.request")
-def test_request_json__data(mock_request, code, truthy):
+def test_request_json__data(mock_request, code):
     mock_response = MockRequestResponse(code, '{"status":true}')
     mock_request.return_value = mock_response
     _, content = request_json("http://...", cache=False)
-    assert content if truthy else not content
+    assert content == {"status": True}
+
+
+@pytest.mark.parametrize("code", [400, 500])
+@patch("mnamer.utils.requests_cache.CachedSession.request")
+def test_request_json__error_without_json(mock_request, code):
+    mock_request.return_value = MockRequestResponse(code, "<html></html>")
+    status, content = request_json("http://...", cache=False)
+    assert status == code
+    assert content == {}
+
+
+@patch("mnamer.utils.requests_cache.CachedSession.request")
+def test_request_json__user_agent(mock_request):
+    mock_request.return_value = MockRequestResponse(200, "{}")
+    request_json("http://...", cache=False)
+    _, kwargs = mock_request.call_args
+    assert kwargs["headers"]["user-agent"].startswith("mnamer/")
+    assert kwargs["timeout"] == REQUEST_TIMEOUT
+
+
+@pytest.mark.parametrize("cache", (True, False))
+@patch("mnamer.utils.requests_cache.CachedSession.request")
+def test_request_json__cache(mock_request, cache: bool):
+    session = get_session()
+
+    def check_cache(*_, **__):
+        assert session._disabled is not cache
+        return MockRequestResponse(200, "{}")
+
+    mock_request.side_effect = check_cache
+    request_json("http://...", cache=cache)
+    mock_request.assert_called_once()
 
 
 @patch("mnamer.utils.requests_cache.CachedSession.request")
@@ -655,10 +687,17 @@ def test_request_json__post_headers(mock_request):
 
 @patch("mnamer.utils.requests_cache.CachedSession.request")
 def test_request_json__failure(mock_request):
-    mock_request.side_effect = Exception
+    mock_request.side_effect = RequestsConnectionError
     status, content = request_json(url="http://google.com")
     assert status == 500
     assert content == {}
+
+
+@patch("mnamer.utils.requests_cache.CachedSession.request")
+def test_request_json__unexpected_error(mock_request):
+    mock_request.side_effect = RuntimeError
+    with pytest.raises(RuntimeError):
+        request_json(url="http://google.com")
 
 
 @pytest.mark.parametrize("s", ("()x", "x()", "()[]x", "[]x()()"))

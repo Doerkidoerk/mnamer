@@ -4,6 +4,7 @@ import datetime as dt
 import json
 import re
 from collections.abc import Callable, Iterator
+from contextlib import nullcontext
 from os import walk
 from os.path import exists, expanduser, expandvars, getsize, splitdrive, splitext
 from pathlib import Path, PurePath
@@ -11,9 +12,13 @@ from typing import Any
 from unicodedata import normalize
 
 import requests_cache
+from requests import RequestException
 from requests.adapters import HTTPAdapter
 
-from mnamer.const import CACHE_PATH, CURRENT_YEAR, SUBTITLE_CONTAINERS
+from mnamer.const import CACHE_PATH, CURRENT_YEAR, SUBTITLE_CONTAINERS, VERSION
+
+REQUEST_TIMEOUT = 10  # seconds
+USER_AGENT = f"mnamer/{VERSION} (+https://github.com/jkwill87/mnamer)"
 
 
 def clean_dict(target_dict: dict, whitelist=None) -> dict:
@@ -234,7 +239,9 @@ def request_json(
     Queries a url for json data.
 
     Note: Requests are cached using requests_cached for a week, this is done
-    transparently by using the package's monkey patching.
+    transparently by using the package's monkey patching. Error responses keep
+    their JSON body so callers can inspect API error messages. A status of 500
+    is returned if the request fails or a successful response isn't JSON.
     """
     assert url
     session = get_session()
@@ -245,35 +252,28 @@ def request_json(
         headers = {}
     if isinstance(parameters, dict):
         parameters = [(k, v) for k, v in clean_dict(parameters).items()]
-    if body:
-        method = "POST"
-        headers["content-type"] = "application/json"
-        headers["content-length"] = str(len(body))
-    else:
-        method = "GET"
-    headers["user-agent"] = (
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, "
-        "like Gecko) Chrome/79.0.3945.88 Safari/537.36"
-    )
+    method = "POST" if body else "GET"
+    headers["user-agent"] = USER_AGENT
 
-    initial_cache_state = session._disabled  # yes, i'm a bad person
     try:
-        session._disabled = not cache
-        response = session.request(
-            url=url,
-            params=parameters,
-            json=body,
-            headers=headers,
-            method=method,
-            timeout=1,
-        )
-        status = response.status_code
-        content = response.json() if status // 100 == 2 else None
-    except Exception:
+        with nullcontext() if cache else session.cache_disabled():
+            response = session.request(
+                url=url,
+                params=parameters,
+                json=body,
+                headers=headers,
+                method=method,
+                timeout=REQUEST_TIMEOUT,
+            )
+    except RequestException:
+        return 500, {}
+    status = response.status_code
+    try:
+        content = response.json()
+    except ValueError:
+        if status // 100 == 2:
+            return 500, {}  # successful response should be json
         content = None
-        status = 500
-    finally:
-        session._disabled = initial_cache_state
     return status, (content or {})
 
 

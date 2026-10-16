@@ -3,11 +3,17 @@ from unittest.mock import patch
 import pytest
 
 from mnamer.endpoints import (
+    omdb_search,
+    omdb_title,
     tmdb_search_movies,
     tvdb_search_series,
     tvmaze_show_search,
 )
-from mnamer.exceptions import MnamerNetworkException, MnamerNotFoundException
+from mnamer.exceptions import (
+    MnamerException,
+    MnamerNetworkException,
+    MnamerNotFoundException,
+)
 
 pytestmark = pytest.mark.local
 
@@ -61,3 +67,33 @@ def test_tmdb__network_error(mock_request):
     mock_request.return_value = (500, {})
     with pytest.raises(MnamerNetworkException):
         tmdb_search_movies("api_key", "idiocracy")
+
+
+@pytest.mark.parametrize("fn", (omdb_title, omdb_search))
+@patch("mnamer.endpoints.request_json")
+def test_omdb__request_limit(mock_request, fn):
+    mock_request.return_value = (401, {"Error": "Request limit reached!"})
+    with pytest.raises(MnamerException, match="request limit reached"):
+        fn("api_key", "tt0387808")
+
+
+@pytest.mark.parametrize("fn", (omdb_title, omdb_search))
+@patch("mnamer.endpoints.request_json")
+def test_omdb__invalid_api_key(mock_request, fn):
+    mock_request.return_value = (401, {"Error": "Invalid API key!"})
+    with pytest.raises(MnamerException, match="invalid API key"):
+        fn("api_key", "tt0387808")
+
+
+@patch("mnamer.endpoints.request_json")
+def test_omdb_search__not_found(mock_request):
+    mock_request.return_value = (200, {"Response": "False", "Error": "Not found!"})
+    with pytest.raises(MnamerNotFoundException):
+        omdb_search("api_key", "idiocracy")
+
+
+@patch("mnamer.endpoints.request_json")
+def test_omdb_search__network_error(mock_request):
+    mock_request.return_value = (500, {})
+    with pytest.raises(MnamerNetworkException):
+        omdb_search("api_key", "idiocracy")

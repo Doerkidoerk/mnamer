@@ -16,6 +16,14 @@ OMDB_PLOT_TYPES = {"short", "long"}
 MAX_RETRIES = 5
 
 
+def _omdb_raise_for_auth(status: int, content: dict) -> None:
+    if status != 401:
+        return
+    if content.get("Error") == "Request limit reached!":
+        raise MnamerException("OMDb API request limit reached")
+    raise MnamerException("invalid API key")
+
+
 def omdb_title(
     api_key: str,
     id_imdb: str | None = None,
@@ -36,7 +44,7 @@ def omdb_title(
         raise MnamerException("either id_imdb or title must be specified")
     elif plot and plot not in OMDB_PLOT_TYPES:
         raise MnamerException(f"plot must be one of {','.join(OMDB_PLOT_TYPES)}")
-    url = "http://www.omdbapi.com"
+    url = "https://www.omdbapi.com"
     parameters = {
         "apikey": api_key,
         "i": id_imdb,
@@ -49,12 +57,9 @@ def omdb_title(
     }
     parameters = clean_dict(parameters)
     status, content = request_json(url, parameters, cache=cache)
+    _omdb_raise_for_auth(status, content)
     error = content.get("Error") if isinstance(content, dict) else None
-    if status == 401:
-        if error == "Request limit reached!":
-            raise MnamerException("API request limit reached")
-        raise MnamerException("invalid API key")
-    elif status != 200 or not isinstance(content, dict):  # pragma: no cover
+    if status != 200 or not isinstance(content, dict):  # pragma: no cover
         raise MnamerNetworkException("OMDb down or unavailable?")
     elif error:
         raise MnamerNotFoundException(error)
@@ -76,7 +81,7 @@ def omdb_search(
     """
     if page < 1 or page > 100:
         raise MnamerException("page must be between 1 and 100")
-    url = "http://www.omdbapi.com"
+    url = "https://www.omdbapi.com"
     parameters = {
         "apikey": api_key,
         "s": query,
@@ -86,12 +91,11 @@ def omdb_search(
     }
     parameters = clean_dict(parameters)
     status, content = request_json(url, parameters, cache=cache)
-    if status == 401:
-        raise MnamerException("invalid API key")
-    elif content and not content.get("totalResults"):
-        raise MnamerNotFoundException()
-    elif not content or status != 200:  # pragma: no cover
+    _omdb_raise_for_auth(status, content)
+    if status != 200 or not content:  # pragma: no cover
         raise MnamerNetworkException("OMDb down or unavailable?")
+    elif not content.get("totalResults"):
+        raise MnamerNotFoundException()
     return content
 
 
@@ -420,7 +424,7 @@ def tvmaze_show(
 
     Online docs: https://www.tvmaze.com/api#show-main-information
     """
-    url = f"http://api.tvmaze.com/shows/{id_tvmaze}"
+    url = f"https://api.tvmaze.com/shows/{id_tvmaze}"
     parameters = {}
     if embed_episodes:
         parameters["embed"] = "episodes"
@@ -446,7 +450,7 @@ def tvmaze_show_search(query: str, cache: bool = True, attempt: int = 1) -> dict
 
     Online docs: https://www.tvmaze.com/api#show-search
     """
-    url = "http://api.tvmaze.com/search/shows"
+    url = "https://api.tvmaze.com/search/shows"
     parameters = {"q": query}
     status, content = request_json(url, parameters, cache=cache)
     if status == 429 and attempt <= MAX_RETRIES:  # pragma: no cover
@@ -470,7 +474,7 @@ def tvmaze_show_single_search(query: str, cache: bool = True, attempt: int = 1) 
 
     Online docs: https://www.tvmaze.com/api#show-single-search
     """
-    url = "http://api.tvmaze.com/singlesearch/shows"
+    url = "https://api.tvmaze.com/singlesearch/shows"
     parameters = {"q": query}
     status, content = request_json(url, parameters, cache=cache)
     if status == 429 and attempt <= MAX_RETRIES:  # pragma: no cover
@@ -499,7 +503,7 @@ def tvmaze_show_lookup(
     """
     if not [id_imdb, id_tvdb].count(None) == 1:
         raise MnamerException("id_imdb and id_tvdb are mutually exclusive")
-    url = "http://api.tvmaze.com/lookup/shows"
+    url = "https://api.tvmaze.com/lookup/shows"
     parameters = {"imdb": id_imdb, "thetvdb": id_tvdb}
     status, content = request_json(url, parameters, cache=cache)
     if status == 429 and attempt <= MAX_RETRIES:  # pragma: no cover
@@ -527,7 +531,7 @@ def tvmaze_show_episodes_list(
 
     Online docs: https://www.tvmaze.com/api#show-episode-list
     """
-    url = f"http://api.tvmaze.com/shows/{id_tvmaze}/episodes"
+    url = f"https://api.tvmaze.com/shows/{id_tvmaze}/episodes"
     parameters = {"specials": int(include_specials)}
     status, content = request_json(url, parameters, cache=cache)
     if status == 429 and attempt <= MAX_RETRIES:  # pragma: no cover
@@ -556,7 +560,7 @@ def tvmaze_episodes_by_date(
 
     Online docs: https://www.tvmaze.com/api#episodes-by-date
     """
-    url = f"http://api.tvmaze.com/shows/{id_tvmaze}/episodesbydate"
+    url = f"https://api.tvmaze.com/shows/{id_tvmaze}/episodesbydate"
     parameters = {"date": parse_date(air_date)}
     status, content = request_json(url, parameters, cache=cache)
     if status == 429 and attempt <= MAX_RETRIES:  # pragma: no cover
@@ -584,7 +588,7 @@ def tvmaze_episode_by_number(
 
     Online docs: https://www.tvmaze.com/api#episode-by-number
     """
-    url = f"http://api.tvmaze.com/shows/{id_tvmaze}/episodebynumber"
+    url = f"https://api.tvmaze.com/shows/{id_tvmaze}/episodebynumber"
     parameters = {"season": season, "number": episode}
     status, content = request_json(url, parameters, cache=cache)
     if status == 429 and attempt <= MAX_RETRIES:  # pragma: no cover
