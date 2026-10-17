@@ -3,6 +3,7 @@ from unittest.mock import patch
 import pytest
 
 from mnamer.endpoints import (
+    MAX_RETRIES,
     omdb_search,
     omdb_title,
     tmdb_search_movies,
@@ -24,6 +25,15 @@ def test_tvmaze__retries_when_rate_limited(mock_request, _mock_sleep):
     mock_request.side_effect = [(429, {}), (200, [{"show": {}}])]
     assert tvmaze_show_search("archer") == [{"show": {}}]
     assert mock_request.call_count == 2
+
+
+@patch("mnamer.endpoints.sleep")
+@patch("mnamer.endpoints.request_json")
+def test_tvmaze__gives_up_when_rate_limited(mock_request, _mock_sleep):
+    mock_request.return_value = (429, {})
+    with pytest.raises(MnamerNetworkException):
+        tvmaze_show_search("archer")
+    assert mock_request.call_count == MAX_RETRIES + 1
 
 
 @patch("mnamer.endpoints.request_json")

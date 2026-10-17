@@ -1,6 +1,7 @@
 help:
+	$(info * development: init, format, lint, test, test-all)
 	$(info * deployment:  build, publish, publish-test)
-	$(info * setup:       init, demo)
+	$(info * setup:       demo)
 
 clean-build:
 	$(info * cleaning build files)
@@ -14,25 +15,45 @@ clean-demo:
 clean: clean-build clean-demo
 
 
-# Deployment Helpers -----------------------------------------------------------
+# Development Helpers ----------------------------------------------------------
 
 init:
 	$(info * installing dependencies)
-	pip3 install -U pip
-	pip3 install -Ur requirements.txt
-	pip3 install -Ur requirements-dev.txt
+	uv sync --dev
 
-build: clean-build init
+format:
+	$(info * formatting code)
+	uv run ruff check --fix mnamer tests
+	uv run ruff format mnamer tests
+
+lint:
+	$(info * linting code)
+	uv run ruff check mnamer tests
+	uv run ruff format --check mnamer tests
+	uv run mypy mnamer tests
+
+test:
+	$(info * running local tests)
+	uv run pytest -m local
+
+test-all:
+	$(info * running local, network, and end to end tests)
+	uv run pytest
+
+
+# Deployment Helpers -----------------------------------------------------------
+
+build: clean-build
 	$(info * building distributable)
-	python3 -m build --sdist --wheel --no-isolation > /dev/null 2>&1
+	uv build
 
 publish: build
 	$(info * publishing to PyPI repository)
-	python3 -m twine upload --repository-url https://upload.pypi.org/legacy/ dist/*
+	uv publish
 
 publish-test: build
 	$(info * publishing to PyPI test repository)
-	python3 -m twine upload --repository-url https://test.pypi.org/legacy/ dist/*
+	uv publish --publish-url https://test.pypi.org/legacy/
 
 
 # Setup Helpers ----------------------------------------------------------------

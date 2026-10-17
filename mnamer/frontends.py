@@ -235,8 +235,3 @@ class Cli(Frontend):
         )
         if self.failure_count:
             raise SystemExit(1)
-
-
-class Gui(Frontend):
-    def launch(self):
-        pass  # to be implemented in v3

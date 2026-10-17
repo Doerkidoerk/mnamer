@@ -107,11 +107,6 @@ def findall(s, ss) -> Iterator[int]:
         i = s.find(ss, i + 1)
 
 
-def fn_chain(*fn_list: Callable) -> Callable:
-    """Chains a list of function calls into one."""
-    return lambda *args, **kwargs: tuple(fn(*args, **kwargs) for fn in fn_list)
-
-
 def fn_pipe(*fn_list: Callable) -> Callable:
     """Pipes a list of function calls into one."""
 
@@ -153,8 +148,7 @@ def get_session() -> requests_cache.CachedSession:
 
     def make_session():
         session = requests_cache.CachedSession(
-            cache_name=str(CACHE_PATH),
-            extension=".sqlite",
+            cache_name=f"{CACHE_PATH}.sqlite",
             expire_after=518_400,  # 6 days
         )
         adapter = HTTPAdapter(max_retries=3)

@@ -122,7 +122,7 @@ class Target:
             stem = Path(self.source.stem)
             if stem.suffix:
                 try:
-                    language = Language.parse(stem.suffix[1:])
+                    language = Language.parse(stem.suffix[1:], known_only=True)
                 except MnamerException:
                     language = None
                 if language:

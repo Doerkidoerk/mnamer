@@ -131,6 +131,8 @@ def test_parse__subtitle_language(filename: str):
         ("Avatar.srt", "Avatar"),  # 'ar' is arabic
         ("Cinderella.srt", "Cinderella"),  # 'la' is latin
         ("Matilda.srt", "Matilda"),  # 'da' is danish
+        ("Rocky.II.srt", "Rocky II"),  # 'ii' is sichuan yi
+        ("Iron.Man.srt", "Iron Man"),  # 'man' is mandingo
     ),
 )
 def test_parse__subtitle_language__not_in_title(filename: str, expected: str):

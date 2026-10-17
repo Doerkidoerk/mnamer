@@ -3,25 +3,36 @@ from __future__ import annotations
 import dataclasses
 from typing import Any
 
+from babelfish import (  # type: ignore
+    Error as BabelfishError,
+    Language as BabelfishLanguage,
+)
+
 from mnamer.exceptions import MnamerException
 
+# common languages offered when prompting and recognized in subtitle filenames;
+# any other language with an ISO 639-1 code can still be parsed via babelfish
 KNOWN_LANGUAGES = (
     ("arabic", "ar", "ara"),
     ("chinese", "zh", "zho"),
     ("croatian", "hr", "hrv"),
     ("czech", "cs", "ces"),
     ("danish", "da", "dan"),
+    ("dutch", "nl", "nld"),
     ("english", "en", "eng"),
+    ("finnish", "fi", "fin"),
     ("french", "fr", "fra"),
     ("german", "de", "deu"),
     ("greek", "el", "ell"),
     ("hebrew", "he", "heb"),
     ("hindi", "hi", "hin"),
+    ("hungarian", "hu", "hun"),
     ("italian", "it", "ita"),
     ("japanese", "ja", "jpn"),
     ("korean", "ko", "kor"),
     ("latin", "la", "lat"),
     ("persian", "fa", "fas"),
+    ("polish", "pl", "pol"),
     ("portuguese", "pt", "por"),
     ("russian", "ru", "rus"),
     ("slovenian", "sl", "slv"),
@@ -41,7 +52,11 @@ class Language:
     a3: str
 
     @classmethod
-    def parse(cls, value: Any) -> Language | None:
+    def parse(cls, value: Any, known_only: bool = False) -> Language | None:
+        """
+        Parses a language from a name, ISO 639-1 or ISO 639-2 code, or babelfish
+        language. If known_only is set, only KNOWN_LANGUAGES are accepted.
+        """
         if not value:
             return None
         if isinstance(value, cls):
@@ -50,17 +65,46 @@ class Language:
             return cls(*value.values())
         if isinstance(value, tuple):
             return cls(*value)
-        try:
-            if getattr(value, "alpha3", None):
-                return cls(value.name, value.alpha2, value.alpha3)
-        except Exception:
-            raise MnamerException("Could not determine language") from None
+        if isinstance(value, BabelfishLanguage):
+            language = cls._from_babelfish(value)
+        elif isinstance(value, str):
+            language = cls._from_str(value)
+        else:
+            raise MnamerException("Could not determine language")
+        if known_only and not any(language.a2 == row[1] for row in KNOWN_LANGUAGES):
+            raise MnamerException("Could not determine language")
+        return language
+
+    @classmethod
+    def _from_str(cls, value: str) -> Language:
         value = value.lower()
         for row in KNOWN_LANGUAGES:
-            for item in row:
-                if value == item:
-                    return cls(row[0].capitalize(), row[1], row[2])
-        raise MnamerException("Could not determine language")
+            if value in row:
+                return cls(row[0].capitalize(), row[1], row[2])
+        try:
+            if len(value) == 2:
+                babelfish_language = BabelfishLanguage.fromalpha2(value)
+            elif len(value) == 3:
+                try:
+                    babelfish_language = BabelfishLanguage(value)
+                except ValueError:  # e.g. 'ger', the ISO 639-2/B code for german
+                    babelfish_language = BabelfishLanguage.fromcode(value, "alpha3b")
+            else:
+                babelfish_language = BabelfishLanguage.fromname(value)
+        except (BabelfishError, ValueError):
+            raise MnamerException("Could not determine language") from None
+        return cls._from_babelfish(babelfish_language)
+
+    @classmethod
+    def _from_babelfish(cls, value: BabelfishLanguage) -> Language:
+        try:
+            a2 = value.alpha2
+        except BabelfishError:  # only languages with an ISO 639-1 code are usable
+            raise MnamerException("Could not determine language") from None
+        for row in KNOWN_LANGUAGES:
+            if a2 == row[1]:
+                return cls(row[0].capitalize(), row[1], row[2])
+        return cls(value.name, a2, value.alpha3)
 
     @classmethod
     def all(cls) -> tuple[Language, ...]:

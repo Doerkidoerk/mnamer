@@ -1,54 +1,30 @@
 """Shared constant definitions."""
 
 import datetime as dt
+from importlib import metadata
 from pathlib import Path
 from platform import platform, python_version
 from sys import argv, gettrace, version_info
+
+from platformdirs import user_cache_dir
+
+
+def _package_version(name: str) -> str:
+    try:
+        return metadata.version(name)
+    except metadata.PackageNotFoundError:
+        return "N/A"
+
 
 VERSION: str
 
 try:
     from mnamer.__version__ import __version__ as VERSION  # type: ignore
 except ModuleNotFoundError:
-    from setuptools_scm import get_version  # type: ignore
-
-    VERSION = get_version(root="..", relative_to=__file__, local_scheme="dirty-tag")
-
-try:
-    from appdirs import __version__ as appdirs_version  # type: ignore
-except ModuleNotFoundError:
-    appdirs_version = "N/A"
-
-try:
-    from appdirs import user_cache_dir
-
-    cache_dir = user_cache_dir()
-except ModuleNotFoundError:
-    cache_dir = "N/A"
-
-try:
-    from guessit import __version__ as guessit_version  # type: ignore
-except ModuleNotFoundError:
-    guessit_version = "N/A"
-
-try:
-    from requests import __version__ as requests_version
-except ModuleNotFoundError:
-    requests_version = "N/A"
-
-try:
-    from requests_cache import __version__ as requests_cache_version
-except ModuleNotFoundError:
-    requests_cache_version = "N/A"
-
-try:
-    from teletype import VERSION as teletype_version
-except ModuleNotFoundError:
-    teletype_version = "N/A"
-
+    VERSION = _package_version("mnamer")
 
 CACHE_PATH = Path(
-    cache_dir, f"mnamer-py{version_info.major}.{version_info.minor}"
+    user_cache_dir(), f"mnamer-py{version_info.major}.{version_info.minor}"
 ).absolute()
 
 CURRENT_YEAR = dt.datetime.now().year
@@ -67,11 +43,11 @@ SYSTEM = {
     "cache location": f"{CACHE_PATH}.sqlite",
     "python version": python_version(),
     "mnamer version": VERSION,
-    "appdirs version": appdirs_version,
-    "guessit version": guessit_version,
-    "requests version": requests_version,
-    "requests cache version": requests_cache_version,
-    "teletype version": teletype_version,
+    "platformdirs version": _package_version("platformdirs"),
+    "guessit version": _package_version("guessit"),
+    "requests version": _package_version("requests"),
+    "requests cache version": _package_version("requests-cache"),
+    "teletype version": _package_version("teletype"),
 }
 
 USAGE = "USAGE: mnamer [preferences] [directives] target [targets ...]"

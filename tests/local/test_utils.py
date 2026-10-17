@@ -13,7 +13,6 @@ from mnamer.utils import (
     crawl_out,
     filter_blacklist,
     filter_containers,
-    fn_chain,
     fn_pipe,
     format_dict,
     format_exception,
@@ -428,21 +427,6 @@ def test_filter_containers__filter_single_path_multi_pattern(
     assert expected == actual
 
 
-def test_fn_chain():
-    def add(x, y):
-        return x + y
-
-    def multiply(x, y):
-        return x * y
-
-    def exponent(x, y):
-        return x**y
-
-    expected = (7 + 8, 7 * 8, 7**8)
-    actual = fn_chain(add, multiply, exponent)(7, 8)
-    assert actual == expected
-
-
 def test_fn_pipe():
     def add(x):
         return x + 5
@@ -557,7 +541,7 @@ def test_request_json__cache(mock_request, cache: bool):
     session = get_session()
 
     def check_cache(*_, **__):
-        assert session._disabled is not cache
+        assert session.settings.disabled is not cache
         return MockRequestResponse(200, "{}")
 
     mock_request.side_effect = check_cache

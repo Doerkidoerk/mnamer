@@ -7,7 +7,6 @@ from mnamer.endpoints import (
     tvmaze_show_episodes_list,
     tvmaze_show_lookup,
     tvmaze_show_search,
-    tvmaze_show_single_search,
 )
 from mnamer.exceptions import MnamerException, MnamerNotFoundException
 from tests import EPISODE_META, JUNK_TEXT, TEST_DATE
@@ -116,20 +115,6 @@ def test_tvmaze_show_search__success():
 def test_tvmaze_show_search__no_hits():
     with pytest.raises(MnamerNotFoundException):
         tvmaze_show_search(JUNK_TEXT)
-
-
-def test_tvmaze_show_single_search__success():
-    result = tvmaze_show_single_search(META["series"])
-    assert result
-    for expected_show_key in EXPECTED_SHOW_KEYS:
-        assert expected_show_key in result
-    assert result["id"] == META["id_tvmaze"]
-    assert result["name"] == META["series"]
-
-
-def test_tvmaze_show_single_search__no_hits():
-    with pytest.raises(MnamerNotFoundException):
-        tvmaze_show_single_search(JUNK_TEXT)
 
 
 def test_tvmaze_show_lookup__idmb__success():

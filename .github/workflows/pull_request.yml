@@ -7,7 +7,7 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: ./.github/actions/init
 
       - name: Linting
@@ -19,24 +19,40 @@ jobs:
   test:
     runs-on: ubuntu-latest
 
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.12", "3.13", "3.14"]
+
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: ./.github/actions/init
-
-      - name: Testing (contributor)
-        uses: ./.github/actions/test
-        if: github.actor != 'dependabot[bot]'
         with:
-          local: true
-          network: true
-          e2e: true
-          coverage: false
+          python-version: ${{ matrix.python-version }}
 
-      - name: Testing (dependabot)
+      - name: Testing
         uses: ./.github/actions/test
-        if: github.actor == 'dependabot[bot]'
         with:
           local: true
           network: false
           e2e: false
+          coverage: false
+
+  # network and e2e tests depend on third party apis and shared api keys, so
+  # their failures are reported without blocking the pull request
+  test-network:
+    runs-on: ubuntu-latest
+    if: github.actor != 'dependabot[bot]'
+    continue-on-error: true
+
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/init
+
+      - name: Testing
+        uses: ./.github/actions/test
+        with:
+          local: false
+          network: true
+          e2e: true
           coverage: false

@@ -1,8 +1,8 @@
 """Provides a low-level interface for metadata media APIs."""
 
 import datetime
-from re import match
 from time import sleep
+from typing import Any
 
 from mnamer.exceptions import (
     MnamerException,
@@ -99,52 +99,6 @@ def omdb_search(
     return content
 
 
-def tmdb_find(
-    api_key: str,
-    external_source: str,
-    external_id: str,
-    language: Language | None = None,
-    cache: bool = True,
-) -> dict:
-    """
-    Search for The Movie Database objects using another DB's foreign key.
-
-    Note: language codes aren't checked on this end or by TMDb, so if you
-        enter an invalid language code your search itself will succeed, but
-        certain fields like synopsis will just be empty.
-
-    Online docs: developers.themoviedb.org/3/find.
-    """
-    sources = ["imdb_id", "freebase_mid", "freebase_id", "tvdb_id", "tvrage_id"]
-    if external_source not in sources:
-        raise MnamerException(f"external_source must be in {sources}")
-    if external_source == "imdb_id" and not match(r"tt\d+", external_id):
-        raise MnamerException("invalid imdb tt-const value")
-    url = "https://api.themoviedb.org/3/find/" + external_id or ""
-    parameters = {
-        "api_key": api_key,
-        "external_source": external_source,
-        "language": language,
-    }
-    keys = [
-        "movie_results",
-        "person_results",
-        "tv_episode_results",
-        "tv_results",
-        "tv_season_results",
-    ]
-    status, content = request_json(url, parameters, cache=cache)
-    if status == 401:
-        raise MnamerException("invalid API key")
-    elif status == 404:
-        raise MnamerNotFoundException
-    elif status != 200 or not any(content.keys()):  # pragma: no cover
-        raise MnamerNetworkException("TMDb down or unavailable?")
-    elif not any(content.get(k, {}) for k in keys):
-        raise MnamerNotFoundException
-    return content
-
-
 def tmdb_movies(
     api_key: str,
     id_tmdb: str,
@@ -222,54 +176,6 @@ def tvdb_login(api_key: str | None) -> str:
     return content["token"]
 
 
-def tvdb_refresh_token(token: str) -> str:
-    """
-    Refreshes JWT token.
-
-    Online docs: api.thetvdb.com/swagger#!/Authentication/get_refresh_token.
-    """
-    url = "https://api.thetvdb.com/refresh_token"
-    headers = {"Authorization": f"Bearer {token}"}
-    status, content = request_json(url, headers=headers, cache=False)
-    if status == 401:
-        raise MnamerException("invalid token")
-    elif status != 200 or not content.get("token"):  # pragma: no cover
-        raise MnamerNetworkException("TVDb down or unavailable?")
-    return content["token"]
-
-
-def tvdb_episodes_id(
-    token: str,
-    id_tvdb: str,
-    language: Language | None = None,
-    cache: bool = True,
-) -> dict:
-    """
-    Returns the full information for a given episode id.
-
-    Online docs: https://api.thetvdb.com/swagger#!/Episodes.
-    """
-    Language.ensure_valid_for_tvdb(language)
-    url = f"https://api.thetvdb.com/episodes/{id_tvdb}"
-    headers = {"Authorization": f"Bearer {token}"}
-    if language:
-        headers["Accept-Language"] = language.a2
-    status, content = request_json(
-        url, headers=headers, cache=cache is True and language is None
-    )
-    if status == 401:
-        raise MnamerException("invalid token")
-    elif status == 404:
-        raise MnamerNotFoundException
-    elif status != 200:  # pragma: no cover
-        raise MnamerNetworkException("TVDb down or unavailable?")
-    elif not content.get("data"):
-        raise MnamerNotFoundException
-    elif content["data"]["id"] == 0:
-        raise MnamerNotFoundException
-    return content
-
-
 def tvdb_series_id(
     token: str,
     id_tvdb: str,
@@ -299,39 +205,6 @@ def tvdb_series_id(
     elif not content.get("data"):
         raise MnamerNotFoundException
     elif content["data"]["id"] == 0:
-        raise MnamerNotFoundException
-    return content
-
-
-def tvdb_series_id_episodes(
-    token: str,
-    id_tvdb: str,
-    page: int = 1,
-    language: Language | None = None,
-    cache: bool = True,
-) -> dict:
-    """
-    All episodes for a given series.
-
-    Note: Paginated with 100 results per page.
-    Online docs: api.thetvdb.com/swagger#!/Series/get_series_id_episodes.
-    """
-    Language.ensure_valid_for_tvdb(language)
-    url = f"https://api.thetvdb.com/series/{id_tvdb}/episodes"
-    headers = {"Authorization": f"Bearer {token}"}
-    if language:
-        headers["Accept-Language"] = language.a2
-    parameters = {"page": page}
-    status, content = request_json(
-        url, parameters, headers=headers, cache=cache is True and language is None
-    )
-    if status == 401:
-        raise MnamerException("invalid token")
-    elif status == 404:
-        raise MnamerNotFoundException
-    elif status != 200:  # pragma: no cover
-        raise MnamerNetworkException("TVDb down or unavailable?")
-    elif not content.get("data"):
         raise MnamerNotFoundException
     return content
 
@@ -413,11 +286,26 @@ def tvdb_search_series(
     return content
 
 
+def _tvmaze_request(url: str, parameters: dict, cache: bool) -> Any:
+    """Queries TVMaze, backing off and retrying when rate limited."""
+    for attempt in range(1, MAX_RETRIES + 2):
+        status, content = request_json(url, parameters, cache=cache)
+        if status != 429 or attempt > MAX_RETRIES:
+            break
+        sleep(attempt * 2)
+    if status == 404:
+        raise MnamerNotFoundException
+    elif status != 200:  # pragma: no cover
+        raise MnamerNetworkException
+    elif not content:
+        raise MnamerNotFoundException
+    return content
+
+
 def tvmaze_show(
     id_tvmaze: str,
     embed_episodes: bool = False,
     cache: bool = False,
-    attempt: int = 1,
 ):
     """
     Retrieve all primary information for a given show.
@@ -428,20 +316,10 @@ def tvmaze_show(
     parameters = {}
     if embed_episodes:
         parameters["embed"] = "episodes"
-    status, content = request_json(url, parameters, cache=cache)
-    if status == 429 and attempt <= MAX_RETRIES:  # pragma: no cover
-        sleep(attempt * 2)
-        return tvmaze_show(id_tvmaze, embed_episodes, cache, attempt + 1)
-    elif status == 404:
-        raise MnamerNotFoundException
-    elif status != 200:  # pragma: no cover
-        raise MnamerNetworkException
-    elif not content:
-        raise MnamerNotFoundException
-    return content
+    return _tvmaze_request(url, parameters, cache)
 
 
-def tvmaze_show_search(query: str, cache: bool = True, attempt: int = 1) -> dict:
+def tvmaze_show_search(query: str, cache: bool = True) -> dict:
     """
     Search through all the shows in the database by the show's name. A fuzzy
     algorithm is used (with a fuzziness value of 2), meaning that shows will be
@@ -452,48 +330,13 @@ def tvmaze_show_search(query: str, cache: bool = True, attempt: int = 1) -> dict
     """
     url = "https://api.tvmaze.com/search/shows"
     parameters = {"q": query}
-    status, content = request_json(url, parameters, cache=cache)
-    if status == 429 and attempt <= MAX_RETRIES:  # pragma: no cover
-        sleep(attempt * 2)
-        return tvmaze_show_search(query, cache, attempt + 1)
-    elif status == 404:
-        raise MnamerNotFoundException
-    elif status != 200:  # pragma: no cover
-        raise MnamerNetworkException
-    elif not content:
-        raise MnamerNotFoundException
-    return content
-
-
-def tvmaze_show_single_search(query: str, cache: bool = True, attempt: int = 1) -> dict:
-    """
-    Singlesearch endpoint either returns exactly one result, or no result at
-    all. This endpoint is also forgiving of typos, but less so than the regular
-    search (with a fuzziness of 1 instead of 2), to reduce the chance of a false
-    positive.
-
-    Online docs: https://www.tvmaze.com/api#show-single-search
-    """
-    url = "https://api.tvmaze.com/singlesearch/shows"
-    parameters = {"q": query}
-    status, content = request_json(url, parameters, cache=cache)
-    if status == 429 and attempt <= MAX_RETRIES:  # pragma: no cover
-        sleep(attempt * 2)
-        return tvmaze_show_single_search(query, cache, attempt + 1)
-    elif status == 404:
-        raise MnamerNotFoundException
-    elif status != 200:  # pragma: no cover
-        raise MnamerNetworkException
-    elif not content:
-        raise MnamerNotFoundException
-    return content
+    return _tvmaze_request(url, parameters, cache)
 
 
 def tvmaze_show_lookup(
     id_imdb: str | None = None,
     id_tvdb: str | None = None,
     cache: bool = True,
-    attempt: int = 1,
 ) -> dict:
     """
     If you already know a show's tvrage, thetvdb or IMDB ID, you can use this
@@ -505,24 +348,13 @@ def tvmaze_show_lookup(
         raise MnamerException("id_imdb and id_tvdb are mutually exclusive")
     url = "https://api.tvmaze.com/lookup/shows"
     parameters = {"imdb": id_imdb, "thetvdb": id_tvdb}
-    status, content = request_json(url, parameters, cache=cache)
-    if status == 429 and attempt <= MAX_RETRIES:  # pragma: no cover
-        sleep(attempt * 2)
-        return tvmaze_show_lookup(id_imdb, id_tvdb, cache, attempt + 1)
-    elif status == 404:
-        raise MnamerNotFoundException
-    elif status != 200:  # pragma: no cover
-        raise MnamerNetworkException
-    elif not content:
-        raise MnamerNotFoundException
-    return content
+    return _tvmaze_request(url, parameters, cache)
 
 
 def tvmaze_show_episodes_list(
     id_tvmaze: str,
     include_specials: bool = False,
     cache: bool = True,
-    attempt: int = 1,
 ) -> dict:
     """
     A complete list of episodes for the given show. Episodes are returned in
@@ -533,26 +365,13 @@ def tvmaze_show_episodes_list(
     """
     url = f"https://api.tvmaze.com/shows/{id_tvmaze}/episodes"
     parameters = {"specials": int(include_specials)}
-    status, content = request_json(url, parameters, cache=cache)
-    if status == 429 and attempt <= MAX_RETRIES:  # pragma: no cover
-        sleep(attempt * 2)
-        return tvmaze_show_episodes_list(
-            id_tvmaze, include_specials, cache, attempt + 1
-        )
-    elif status == 404:
-        raise MnamerNotFoundException
-    elif status != 200:  # pragma: no cover
-        raise MnamerNetworkException
-    elif not content:
-        raise MnamerNotFoundException
-    return content
+    return _tvmaze_request(url, parameters, cache)
 
 
 def tvmaze_episodes_by_date(
     id_tvmaze: str,
     air_date: datetime.date | str,
     cache: bool = True,
-    attempt: int = 1,
 ) -> dict:
     """
     Retrieves all episodes from this show that have aired on a specific date.
@@ -562,17 +381,7 @@ def tvmaze_episodes_by_date(
     """
     url = f"https://api.tvmaze.com/shows/{id_tvmaze}/episodesbydate"
     parameters = {"date": parse_date(air_date)}
-    status, content = request_json(url, parameters, cache=cache)
-    if status == 429 and attempt <= MAX_RETRIES:  # pragma: no cover
-        sleep(attempt * 2)
-        return tvmaze_episodes_by_date(id_tvmaze, air_date, cache, attempt + 1)
-    elif status == 404:
-        raise MnamerNotFoundException
-    elif status != 200:  # pragma: no cover
-        raise MnamerNetworkException
-    elif not content:
-        raise MnamerNotFoundException
-    return content
+    return _tvmaze_request(url, parameters, cache)
 
 
 def tvmaze_episode_by_number(
@@ -580,7 +389,6 @@ def tvmaze_episode_by_number(
     season: int | None,
     episode: int | None,
     cache: bool = True,
-    attempt: int = 1,
 ) -> dict:
     """
     Retrieve one specific episode from this show given its season number and
@@ -590,14 +398,4 @@ def tvmaze_episode_by_number(
     """
     url = f"https://api.tvmaze.com/shows/{id_tvmaze}/episodebynumber"
     parameters = {"season": season, "number": episode}
-    status, content = request_json(url, parameters, cache=cache)
-    if status == 429 and attempt <= MAX_RETRIES:  # pragma: no cover
-        sleep(attempt * 2)
-        return tvmaze_episode_by_number(id_tvmaze, season, episode, cache, attempt + 1)
-    elif status == 404:
-        raise MnamerNotFoundException
-    elif status != 200:  # pragma: no cover
-        raise MnamerNetworkException
-    elif not content:
-        raise MnamerNotFoundException
-    return content
+    return _tvmaze_request(url, parameters, cache)
